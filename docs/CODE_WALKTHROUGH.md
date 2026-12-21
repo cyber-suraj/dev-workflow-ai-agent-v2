@@ -533,8 +533,7 @@ I have not run steps 4 and beyond against your repo yet.
 ## 13. Known limitations
 
 - The run ends when the DEV stage succeeds; nothing checks that the deployed app actually responds.
-- If the LLM fails while generating tests, `run_tests` falls back to marking each changed
-  file as passed.
+- If the LLM produces no usable assessment, `run_tests` reports “Assessment unavailable” and does not treat reading changed files as passing tests.
 - File paths returned by the LLM are not checked to stay inside the cloned repo.
 - `create_feature_branch` branches from whatever the clone checks out (the repo's default
   branch), while the PR targets `AZURE_DEVOPS_DEFAULT_BRANCH`.

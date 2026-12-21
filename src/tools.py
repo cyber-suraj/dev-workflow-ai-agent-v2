@@ -378,7 +378,16 @@ class DevWorkflowTools:
             if raw.startswith("```"):
                 raw = re.sub(r"^```[a-zA-Z]*\n?", "", raw)
                 raw = re.sub(r"\n?```$", "", raw).strip()
-            return json.loads(raw)
+            cases = json.loads(raw)
+            text_fields = ("page", "test_case", "expected", "actual")
+            if not isinstance(cases, list) or not all(
+                isinstance(case, dict)
+                and isinstance(case.get("passed"), bool)
+                and all(isinstance(case.get(field), str) for field in text_fields)
+                for case in cases
+            ):
+                return []
+            return cases
         except Exception:
             return []
 
@@ -405,18 +414,12 @@ class DevWorkflowTools:
         # LLM decides what to test and whether each test passed, based on story + file contents
         tests = self._llm_generate_test_results(item, files_content, reviewer_comment=reviewer_comment) if item else []
 
-        # Fallback: if LLM failed, report each changed file as a plain "file was modified" check
-        if not tests:
-            tests = [
-                {
-                    "page": f["rel_path"],
-                    "test_case": "File was modified",
-                    "expected": "File exists and was changed",
-                    "actual": "File present in changeset",
-                    "passed": True,
-                }
-                for f in files_content
-            ]
+        unavailable = not tests
+        unavailable_message = (
+            "Assessment unavailable: no usable LLM test results. "
+            f"Read {len(files_content)}/{len(self._changed_files)} changed files; "
+            "reading files is not a test."
+        )
 
         passed = sum(1 for t in tests if t["passed"])
         failed = len(tests) - passed
@@ -430,6 +433,8 @@ class DevWorkflowTools:
             for i, t in enumerate(tests, 1)
         )
         overall = f"\u2705 All {len(tests)} tests passed" if failed == 0 else f"\u274c {failed}/{len(tests)} tests FAILED"
+        if unavailable:
+            overall = unavailable_message
         self._test_summary_md = (
             f"## Automated Test Results \u2014 {item_key}\n\n"
             f"> {overall}  \n"
@@ -448,6 +453,11 @@ class DevWorkflowTools:
         )
         summary_bg  = "#d4edda" if failed == 0 else "#f8d7da"
         summary_txt = f"All {len(tests)} tests passed" if failed == 0 else f"{failed}/{len(tests)} tests FAILED"
+        icon = "&#x2705;" if failed == 0 else "&#x274C;"
+        if unavailable:
+            summary_bg = "#fff3cd"
+            summary_txt = unavailable_message
+            icon = "&#x26A0;"
         html = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Test Report — {item_key}</title>
 <style>
@@ -468,7 +478,7 @@ class DevWorkflowTools:
 <h1>Test Report — {item_key}</h1>
 <h2>{item_title}</h2>
 <div class="meta">Generated: {timestamp} &nbsp;&bull;&nbsp; Agent: DevFlow AI Agent v2.0 &nbsp;&bull;&nbsp; Branch: <span class="tag">feature/{item_key}</span></div>
-<div class="badge">{'&#x2705;' if failed==0 else '&#x274C;'}&nbsp; {summary_txt}</div>
+<div class="badge">{icon}&nbsp; {summary_txt}</div>
 <table>
   <thead><tr><th>#</th><th>Page / Component</th><th>Test Case</th><th>Expected</th><th>Actual</th><th>Status</th></tr></thead>
   <tbody>{html_rows}</tbody>
@@ -503,9 +513,9 @@ class DevWorkflowTools:
             except Exception as exc:
                 attach_msg = f" (Jira attach error: {exc})"
 
-        status_line = f"{passed}/{len(tests)} tests passed."
+        status_line = unavailable_message if unavailable else f"{passed}/{len(tests)} tests passed."
         self.timeline.append(f"Tests run: {status_line}{attach_msg}")
-        if failed > 0:
+        if unavailable or failed > 0:
             return ToolResult(False, f"{status_line}{attach_msg}")
         return ToolResult(True, f"{status_line}{attach_msg}")
 

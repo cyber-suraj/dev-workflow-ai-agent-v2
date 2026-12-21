@@ -285,7 +285,7 @@ which creates an LLM-generated assessment and does not execute pytest against th
 
 ### Known limitations
 
-- If the LLM fails while generating tests, `run_tests` falls back to marking every changed file as passed.
+- If the LLM produces no usable assessment, `run_tests` reports “Assessment unavailable” and does not treat reading changed files as passing tests. The workflow must obtain a usable assessment before proceeding.
 - Pipeline trigger checks (YAML `trigger:`, branch filters, paused pipeline, `[skip ci]`) are best-effort hints; the agent never queues a pipeline itself.
 - Temporary clone directories are not cleaned up.
 - Jira descriptions are flattened to top-level paragraphs, so lists and nested content are dropped.
