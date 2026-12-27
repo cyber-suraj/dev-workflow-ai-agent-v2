@@ -121,6 +121,16 @@ and parses `{"action": "...", "reason": "..."}` (stripping code fences if presen
 `max_tokens` is 2000: thinking models (Gemini 3.x) spend this budget on reasoning before
 answering, and 200 truncated the reply to `{"action": "`.
 
+### Recovery from empty model responses
+
+An empty or whitespace-only completion uses the last completed action to recover
+the next step. After the first push it opens a PR; after a review revision it
+waits for another actual reviewer response. Only a recorded approval allows
+the recovery path to merge, and completion follows a successful deployment.
+Unrecognized or incomplete terminal histories raise an actionable error instead
+of reporting success. The engine continues to run the usual tools and review
+gates; this is not a substitute for approval.
+
 ### Why `completed_actions` matters
 
 LLMs are stateless. Each call starts with no memory, so the full history goes in every

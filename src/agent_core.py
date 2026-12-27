@@ -90,20 +90,36 @@ def decide_next_action(
 
     # Generous budget: thinking models spend max_tokens on reasoning before the answer.
     raw = llm.complete(json.dumps(prompt), max_tokens=2000)
-    if not raw:
-        # LLM returned empty content (token limit hit) — infer next action from history
+    if not raw or not raw.strip():
+        # An empty model response is not evidence that the story is complete.
+        # The engine records actions only after they succeed and records the
+        # actual review outcome separately. Never infer an approval.
         last = completed_actions[-1] if completed_actions else ""
-        if "wait_for_review:changes_requested" in last:
-            return AgentDecision("address_review_comments", "Reviewer requested changes.")
-        if "address_review_comments" in last:
-            return AgentDecision("run_tests", "Re-run tests after addressing review comments.")
-        if "run_tests" in last and "commit_and_push" not in completed_actions[-2:]:
-            return AgentDecision("commit_and_push", "Commit and push after tests passed.")
-        if "commit_and_push" in last:
-            return AgentDecision("wait_for_review", "Wait for reviewer response.")
-        if "wait_for_review:approved" in last:
-            return AgentDecision("merge_pr", "PR approved — merge.")
-        return AgentDecision("done", "Fallback: workflow complete.")
+        recovery = {
+            "": AgentDecision("analyze_story", "Understand acceptance criteria."),
+            "analyze_story": AgentDecision("create_feature_branch", "Create the feature branch."),
+            "create_feature_branch": AgentDecision("apply_code_change", "Implement the story."),
+            "apply_code_change": AgentDecision("run_tests", "Validate the code change."),
+            "run_tests": AgentDecision("commit_and_push", "Commit and push after tests passed."),
+            "create_pr": AgentDecision("wait_for_review", "Wait for reviewer response."),
+            "wait_for_review:changes_requested": AgentDecision("address_review_comments", "Reviewer requested changes."),
+            "address_review_comments": AgentDecision("run_tests", "Re-run tests after addressing review comments."),
+            "wait_for_review:approved": AgentDecision("merge_pr", "PR approved — merge."),
+        }
+        if last == "commit_and_push":
+            if "create_pr" in completed_actions:
+                return AgentDecision("wait_for_review", "Wait for the reviewer to examine the revision.")
+            return AgentDecision("create_pr", "Open the initial pull request.")
+        if last == "merge_pr" and "wait_for_review:approved" in completed_actions:
+            return AgentDecision("deploy", "Monitor the pipeline for the approved merge.")
+        if last == "deploy" and "merge_pr" in completed_actions and "wait_for_review:approved" in completed_actions:
+            return AgentDecision("done", "Deployment completed.")
+        if last in recovery:
+            return recovery[last]
+        raise ValueError(
+            f"Cannot recover from an empty LLM response after {last!r}. "
+            "Review the workflow history and retry."
+        )
     # Strip markdown code fences if the model wraps its JSON
     if raw.startswith("```"):
         raw = raw.split("```")[1]
